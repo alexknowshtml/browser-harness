@@ -53,6 +53,10 @@ if [ "${IDLE_WAIT:-0}" -gt 0 ]; then
   check "B answers after ${IDLE_WAIT}s idle in the background" "$(echo 'console.log(await js("document.title"))' | timeout 60 env -u CLAUDE_CODE_SESSION_ID JFDI_SLOT="$B" "$W")" "🟢 session-B"
 fi
 
+# #2540: B's daemon restarts (idle exit, crash, wrapper restart): B's next call is back on B's tab.
+(cd /home/alexhillman/andy/system/repos/browser-harness && BU_NAME="${BU_PROFILE:-default}-$B" bun -e 'await (await import("./admin.ts")).restart_daemon()') >/dev/null 2>&1
+check "B daemon restarted: back on B's tab" "$(echo 'console.log((await current_tab()).targetId + " " + await js("document.title"))' | run "$B")" "$tab_b 🟢 session-B"
+
 # #2540: A's tab closed underneath it -> TabLost, never another tab.
 port=$([ "${BU_PROFILE:-default}" = jobs ] && echo 9333 || echo 9222)
 curl -s "http://127.0.0.1:$port/json/close/$tab_a2" >/dev/null; sleep 1
@@ -65,6 +69,6 @@ for t in $tab_a $tab_a2 $tab_b; do echo "await close_tab('$t')" | run "$A" >/dev
 for n in "$A" "$B" "$A-probe"; do
   (cd /home/alexhillman/andy/system/repos/browser-harness && BU_NAME="${BU_PROFILE:-default}-$n" bun -e 'await (await import("./admin.ts")).restart_daemon()') >/dev/null 2>&1
 done
-rm -f /tmp/bu-*-test2539[ab]-$$*.log; ls /tmp/bu-*test2539*.sock /tmp/bu-*test2539*.pid 2>/dev/null | grep -q . && { echo "FAIL leftover test sockets"; fails=$((fails+1)); } || echo "PASS test daemons stopped"
+rm -f /tmp/bu-*-test2539[ab]-$$*.log "${BU_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/browser-harness}"/*-test2539[ab]-$$*.json; ls /tmp/bu-*test2539*.sock /tmp/bu-*test2539*.pid 2>/dev/null | grep -q . && { echo "FAIL leftover test sockets"; fails=$((fails+1)); } || echo "PASS test daemons stopped"
 echo "$([ $fails = 0 ] && echo PASS || echo FAIL) live sessions: $fails failures"
 exit $fails

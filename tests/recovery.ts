@@ -79,6 +79,34 @@ const evalTitle = { method: "Runtime.evaluate", params: { expression: "JSON.stri
   M.server.stop(true);
 }
 
+// 6b. Per-session daemon restart (#2540): resumes the tab its session was on, never Alex's first tab.
+{
+  const M = startMockBrowser();
+  const ws = `http://127.0.0.1:${M.port}`;
+  const env = { BU_OWN_TAB: "1", BU_STATE_DIR: `/tmp/bu-rc2540-state-${process.pid}` };
+  let p = await startDaemon("rc2540", ws, env);
+  const own = (await call("rc2540", { meta: "target" })).target_id;
+  check(own !== "T00000001", "own-tab daemon starts on its own tab, not the first page", own);
+  const work = M.add("https://booking.example/checkout", "page", "Checkout");
+  const sid = (await call("rc2540", { method: "Target.attachToTarget", params: { targetId: work.targetId, flatten: true } })).result.sessionId;
+  await call("rc2540", { meta: "set_session", session_id: sid });
+  await stopDaemon("rc2540", p);
+  p = await startDaemon("rc2540", ws, env);
+  const resumed = (await call("rc2540", { meta: "target" })).target_id;
+  check(resumed === work.targetId, "restarted daemon resumes the saved tab", { resumed, want: work.targetId });
+  const r = await call("rc2540", evalTitle);
+  check(!!r.result && JSON.parse(r.result.result.value).url === "https://booking.example/checkout", "resumed tab answers", r);
+  // Saved tab closed while the daemon was down: a fresh own tab, still not the first page.
+  await stopDaemon("rc2540", p);
+  M.targets.delete(work.targetId);
+  p = await startDaemon("rc2540", ws, env);
+  const fresh = (await call("rc2540", { meta: "target" })).target_id;
+  check(fresh !== work.targetId && fresh !== "T00000001", "saved tab gone: new own tab, not the first page", fresh);
+  await stopDaemon("rc2540", p);
+  M.server.stop(true);
+  await Bun.$`rm -rf ${env.BU_STATE_DIR}`.quiet();
+}
+
 // 7. Browser down entirely: clear error, no crash; recovers when it's back.
 {
   const M = startMockBrowser();

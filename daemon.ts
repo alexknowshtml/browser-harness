@@ -8,7 +8,7 @@
 //   e.g. a click on "Book"); it returns an error and the daemon is reconnected for the next call.
 // - Keepalive: ping every 30s, drop only after 120s without a pong (python websockets used 20s/20s,
 //   which killed the socket while Helium sat busy or idle behind the SSH tunnel).
-import { existsSync, readFileSync, writeFileSync, appendFileSync, unlinkSync, chmodSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, appendFileSync, unlinkSync, chmodSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { connect as netConnect } from "node:net";
@@ -39,6 +39,33 @@ const PING_TIMEOUT = Number(process.env.BU_PING_TIMEOUT || 120) * 1000;
 // session goes quiet. 0 or unset = never exit on idle (shared daemons).
 const OWN_TAB = process.env.BU_OWN_TAB === "1";
 const IDLE_EXIT = Number(process.env.BU_IDLE_EXIT || 0) * 1000;
+// Per-session daemons save the tab they drive so a restarted daemon resumes it (#2540). Kept out of
+// /tmp on purpose. Shared and test daemons (no BU_OWN_TAB) save nothing.
+const STATE_DIR = process.env.BU_STATE_DIR || join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "browser-harness");
+const TAB_STATE = join(STATE_DIR, `${NAME}.json`);
+/** Drop saved tabs of sessions gone for a week, so one file per jfdi slot doesn't pile up. */
+function pruneTabState() {
+  if (!OWN_TAB) return;
+  try {
+    const cutoff = Date.now() - 7 * 86400_000;
+    for (const f of readdirSync(STATE_DIR)) {
+      const p = join(STATE_DIR, f);
+      if (f.endsWith(".json") && statSync(p).mtimeMs < cutoff) unlinkSync(p);
+    }
+  } catch {}
+}
+function readTabState(): { targetId?: string; url?: string } | null {
+  try { return JSON.parse(readFileSync(TAB_STATE, "utf8")); } catch { return null; }
+}
+function writeTabState(targetId: string | null, url: string) {
+  if (!OWN_TAB || !targetId) return;
+  try {
+    mkdirSync(STATE_DIR, { recursive: true });
+    writeFileSync(TAB_STATE, JSON.stringify({ targetId, url, saved: new Date().toISOString() }) + "\n");
+  } catch (e: any) {
+    log(`tab state not saved: ${e?.message ?? e}`);
+  }
+}
 const H = homedir();
 const PROFILES = [
   "Library/Application Support/Google/Chrome",
@@ -344,7 +371,7 @@ export class Daemon {
       this.pushEvent({ method, params, session_id: sessionId });
       if (method === "Page.javascriptDialogOpening") this.dialog = params;
       else if (method === "Page.javascriptDialogClosed") this.dialog = null;
-      else if (method === "Page.frameNavigated" && sessionId === this.session && !params?.frame?.parentId) this.targetUrl = params?.frame?.url ?? this.targetUrl;
+      else if (method === "Page.frameNavigated" && sessionId === this.session && !params?.frame?.parentId) { this.targetUrl = params?.frame?.url ?? this.targetUrl; writeTabState(this.target, this.targetUrl); }
       else if (method === "Page.loadEventFired" || method === "Page.domContentEventFired") {
         withTimeout(cdp.send("Runtime.evaluate", { expression: MARK_JS }, this.session), 2000).catch(() => {});
       }
@@ -371,6 +398,21 @@ export class Daemon {
 
   /** A background about:blank tab of our own (#2539): never Alex's tab, never brought to the front. */
   async attachOwnTab(): Promise<any> {
+    // A restarted daemon (idle exit, wrapper restart, crash) picks up the tab its session was on (#2540).
+    if (!this.target) {
+      pruneTabState();
+      const saved = readTabState();
+      if (saved?.targetId) {
+        const infos = (await this.cdp!.send("Target.getTargets")).targetInfos;
+        const t = infos.find((x: any) => x.targetId === saved.targetId && x.type === "page");
+        if (t && (await this.attach(t))) {
+          if (t.url === "about:blank") this.created.add(t.targetId);
+          log(`resumed saved tab ${t.targetId} (${(t.url || "").slice(0, 80)})`);
+          return t;
+        }
+        log(`saved tab ${saved.targetId} ${t ? "unresponsive" : "gone"} (${saved.url || ""}), opening a new one`);
+      }
+    }
     const tid = (await this.cdp!.send("Target.createTarget", { url: "about:blank", background: true })).targetId;
     this.created.add(tid);
     log(`own tab: created background about:blank (${tid})`);
@@ -436,6 +478,7 @@ export class Daemon {
     this.targetUrl = page.url || "";
     this.lost = null;
     this.sessionTargets.set(this.session!, page.targetId);
+    writeTabState(page.targetId, this.targetUrl);
     log(`attached ${page.targetId} (${(page.url || "").slice(0, 80)}) session=${this.session}`);
     // Memory Saver freezes background tabs, and agent tabs now stay in the background (#2539).
     // Thaw the tab before enabling domains; a frozen tab never answers Page/DOM/Runtime.enable.
@@ -524,7 +567,10 @@ export class Daemon {
     if (meta === "set_session") {
       this.session = req.session_id ?? null;
       this.target = (this.session && this.sessionTargets.get(this.session)) || this.target;
-      if (this.session) this.lost = null;
+      if (this.session) {
+        this.lost = null;
+        writeTabState(this.target, this.targetUrl);
+      }
       try {
         if (OWN_TAB) await withTimeout(this.cdp!.send("Page.setWebLifecycleState", { state: "active" }, this.session), 3000).catch(() => {});
         await withTimeout(this.cdp!.send("Page.enable", {}, this.session), 3000);
