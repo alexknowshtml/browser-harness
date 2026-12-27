@@ -88,7 +88,7 @@ export function startMockBrowser(port = 0) {
       }
       case "Target.activateTarget": return targets.has(p.targetId) ? reply({}) : error(-32602, "No target with given id found");
       case "Target.closeTarget": { const ok = targets.delete(p.targetId); return reply({ success: ok }); }
-      case "Target.getTargetInfo": return reply({ targetInfo: { targetId: "browser", type: "browser", title: "", url: "", attached: true } });
+      case "Target.getTargetInfo": { if (p?.targetId) { const t = targets.get(p.targetId); return t ? reply({ targetInfo: { ...t, attached: true, canAccessOpener: false } }) : error(-32602, "No target with given id found"); } return reply({ targetInfo: { targetId: "browser", type: "browser", title: "", url: "", attached: true } }); }
       case "Browser.getVersion": return reply({ protocolVersion: "1.3", product: "Mock/1.0", revision: "1", userAgent: "Mock", jsVersion: "1" });
       default: return error(-32601, `'${msg.method}' wasn't found`);
     }

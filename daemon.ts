@@ -34,6 +34,11 @@ const PID = `/tmp/bu-${NAME}.pid`;
 const BUF = 500;
 const PING_INTERVAL = Number(process.env.BU_PING_INTERVAL || 30) * 1000;
 const PING_TIMEOUT = Number(process.env.BU_PING_TIMEOUT || 120) * 1000;
+// Per-session daemons (#2539): the wrapper sets BU_OWN_TAB=1 so the daemon starts on its own
+// background tab instead of Alex's first tab, and BU_IDLE_EXIT (seconds) so it stops after the
+// session goes quiet. 0 or unset = never exit on idle (shared daemons).
+const OWN_TAB = process.env.BU_OWN_TAB === "1";
+const IDLE_EXIT = Number(process.env.BU_IDLE_EXIT || 0) * 1000;
 const H = homedir();
 const PROFILES = [
   "Library/Application Support/Google/Chrome",
@@ -300,6 +305,25 @@ export class Daemon {
   stopped!: Promise<void>;
   private stopNow!: () => void;
   wsUrl = "";
+  targetUrl = ""; // last top-frame URL of this.target, for the TabLost message (#2540)
+  private lost: { tid: string; url: string } | null = null; // the driven tab went away; calls fail until the script picks a tab
+
+  /** Re-attach to the tab this daemon was driving, never another one (#2540). False = that tab is gone or dead. */
+  private async reattachSame(): Promise<boolean> {
+    const tid = this.target;
+    if (!tid) return false;
+    const infos = (await this.cdp!.send("Target.getTargets")).targetInfos;
+    const t = infos.find((x: any) => x.targetId === tid && x.type === "page");
+    if (t && (await this.attach(t))) return true;
+    this.lost = { tid, url: t?.url || this.targetUrl };
+    this.session = null;
+    log(`TabLost: ${tid} ${this.lost.url} (${t ? "unresponsive" : "closed"})`);
+    return false;
+  }
+
+  private lostError() {
+    return { error: `TabLost: ${this.lost!.tid} ${this.lost!.url} -- open or pick a tab with new_tab()/switch_tab()` };
+  }
 
   private pushEvent(e: any) {
     this.events.push(e);
@@ -320,6 +344,7 @@ export class Daemon {
       this.pushEvent({ method, params, session_id: sessionId });
       if (method === "Page.javascriptDialogOpening") this.dialog = params;
       else if (method === "Page.javascriptDialogClosed") this.dialog = null;
+      else if (method === "Page.frameNavigated" && sessionId === this.session && !params?.frame?.parentId) this.targetUrl = params?.frame?.url ?? this.targetUrl;
       else if (method === "Page.loadEventFired" || method === "Page.domContentEventFired") {
         withTimeout(cdp.send("Runtime.evaluate", { expression: MARK_JS }, this.session), 2000).catch(() => {});
       }
@@ -328,14 +353,36 @@ export class Daemon {
     this.cdp = cdp;
   }
 
+  lastActive = Date.now();
+
   async start() {
     this.stopped = new Promise((r) => (this.stopNow = r));
     await this.connect();
     await this.attachFirstPage();
+    if (IDLE_EXIT > 0) {
+      const t = setInterval(() => {
+        if (Date.now() - this.lastActive < IDLE_EXIT) return;
+        log(`idle ${Math.round(IDLE_EXIT / 1000)}s, stopping`);
+        clearInterval(t);
+        this.stopNow();
+      }, Math.min(IDLE_EXIT, 30_000));
+    }
+  }
+
+  /** A background about:blank tab of our own (#2539): never Alex's tab, never brought to the front. */
+  async attachOwnTab(): Promise<any> {
+    const tid = (await this.cdp!.send("Target.createTarget", { url: "about:blank", background: true })).targetId;
+    this.created.add(tid);
+    log(`own tab: created background about:blank (${tid})`);
+    const page = { targetId: tid, url: "about:blank", type: "page" };
+    await this.attach(page);
+    return page;
   }
 
   /** Attach to a real page (or any page). Sets this.session. Returns attached target or null. */
   async attachFirstPage(): Promise<any> {
+    // A per-session daemon never falls back to Alex's tabs, e.g. after temp_tab closed its tab (#2539).
+    if (OWN_TAB) return this.attachOwnTab();
     const cdp = this.cdp!;
     const targets = (await cdp.send("Target.getTargets")).targetInfos;
     let pages = targets.filter(isRealPage);
@@ -386,8 +433,13 @@ export class Daemon {
     const cdp = this.cdp!;
     this.session = (await cdp.send("Target.attachToTarget", { targetId: page.targetId, flatten: true })).sessionId;
     this.target = page.targetId;
+    this.targetUrl = page.url || "";
+    this.lost = null;
     this.sessionTargets.set(this.session!, page.targetId);
     log(`attached ${page.targetId} (${(page.url || "").slice(0, 80)}) session=${this.session}`);
+    // Memory Saver freezes background tabs, and agent tabs now stay in the background (#2539).
+    // Thaw the tab before enabling domains; a frozen tab never answers Page/DOM/Runtime.enable.
+    if (OWN_TAB) try { await withTimeout(cdp.send("Page.setWebLifecycleState", { state: "active" }, this.session), 3000); } catch {}
     for (const d of ["Page", "DOM", "Runtime", "Network"]) {
       try {
         await withTimeout(cdp.send(`${d}.enable`, {}, this.session), 5000);
@@ -418,8 +470,14 @@ export class Daemon {
         const infos = (await this.cdp!.send("Target.getTargets")).targetInfos;
         const same = oldTarget && infos.find((t: any) => t.targetId === oldTarget);
         if (!(same && (await this.attach(same)))) {
-          log(`tab ${oldTarget} ${same ? "unresponsive" : "gone"} after reconnect, attaching first page`);
-          await this.attachFirstPage();
+          if (oldTarget) {
+            // Never fall through to another tab (#2540): later calls fail with TabLost instead.
+            this.lost = { tid: oldTarget, url: same?.url || this.targetUrl };
+            this.session = null;
+            log(`TabLost after reconnect: ${oldTarget} ${this.lost.url} (${same ? "unresponsive" : "gone"})`);
+          } else {
+            await this.attachFirstPage();
+          }
         }
         if (oldSession && this.session) this.remap.set(oldSession, this.session);
         // Sessions a caller attached itself (iframes, other tabs) come back on first use.
@@ -455,16 +513,20 @@ export class Daemon {
 
   async handle(req: any): Promise<any> {
     const meta = req.meta;
+    this.lastActive = Date.now();
     if (meta === "drain_events") {
       const out = this.events;
       this.events = [];
       return { events: out };
     }
     if (meta === "session") return { session_id: this.session };
+    if (meta === "target") return { target_id: this.target }; // this session's tab, for current_tab() (#2539)
     if (meta === "set_session") {
       this.session = req.session_id ?? null;
       this.target = (this.session && this.sessionTargets.get(this.session)) || this.target;
+      if (this.session) this.lost = null;
       try {
+        if (OWN_TAB) await withTimeout(this.cdp!.send("Page.setWebLifecycleState", { state: "active" }, this.session), 3000).catch(() => {});
         await withTimeout(this.cdp!.send("Page.enable", {}, this.session), 3000);
         await withTimeout(this.cdp!.send("Runtime.evaluate", { expression: MARK_JS }, this.session), 2000);
       } catch {}
@@ -484,6 +546,7 @@ export class Daemon {
     const sidOf = () => (method.startsWith("Target.") ? null : req.session_id || this.session);
     let sid = sidOf();
     if (this.reconnecting) await this.reconnecting.catch(() => {});
+    if (this.lost && !method.startsWith("Target.") && !req.session_id) return this.lostError();
     try {
       if (!this.cdp?.alive) throw new NotSent("WebSocket connection closed");
       return { result: await this.sendCdp(method, params, sid) };
@@ -496,6 +559,7 @@ export class Daemon {
           log(`reconnect failed: ${re?.message ?? re}`);
           return { error: `WebSocket connection closed; reconnect failed: ${re?.message ?? re}` };
         }
+        if (this.lost && !method.startsWith("Target.") && !req.session_id) return this.lostError();
         sid = sidOf();
         try {
           return { result: await this.sendCdp(method, params, sid) };
@@ -510,8 +574,17 @@ export class Daemon {
       }
       const msg = e?.message ?? String(e);
       if (msg.includes("Session with given id not found") && sid === this.session && sid) {
-        log(`stale session ${sid}, re-attaching`);
-        if (await this.attachFirstPage()) return { result: await this.sendCdp(method, params, this.session) };
+        // The browser never ran the call (no such session), so retrying it is safe, but only on the
+        // same tab. Never pages[0]: that replayed clicks onto an unrelated tab on Dec 26 (#2540).
+        log(`stale session ${sid}, re-attaching to ${this.target}`);
+        if (await this.reattachSame()) {
+          try {
+            return { result: await this.sendCdp(method, params, this.session) };
+          } catch (e2: any) {
+            return { error: e2?.message ?? String(e2) };
+          }
+        }
+        return this.lostError();
       }
       return { error: msg };
     }

@@ -119,6 +119,20 @@ export async function press_key(key: string, modifiers = 0) {
 }
 
 export async function scroll(x: number, y: number, dy = -300, dx = 0) {
+  // A hidden tab never acks a mouseWheel event, so the call hangs. Agent tabs now stay in the background
+  // (#2539): scroll them in page JS (a synthetic wheel event for listeners, then scrollBy on the nearest
+  // scrollable element under the point). Visible tabs keep the real wheel event.
+  if ((await js("document.visibilityState")) === "hidden") {
+    await js(`(() => {
+      const x = ${Number(x)}, y = ${Number(y)}, dx = ${Number(dx)}, dy = ${Number(dy)};
+      let el = document.elementFromPoint(x, y) || document.scrollingElement;
+      el?.dispatchEvent(new WheelEvent("wheel", { clientX: x, clientY: y, deltaX: dx, deltaY: dy, bubbles: true, cancelable: true }));
+      const can = (e) => { const s = getComputedStyle(e); return (/(auto|scroll)/.test(s.overflowY + s.overflowX)) && (e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth); };
+      while (el && el !== document.body && el !== document.documentElement && !can(el)) el = el.parentElement;
+      (el && el !== document.body && el !== document.documentElement ? el : window).scrollBy(dx, dy);
+    })()`);
+    return;
+  }
   await cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: dx, deltaY: dy });
 }
 
@@ -151,7 +165,11 @@ export async function list_tabs(include_chrome = true) {
 }
 
 export async function current_tab() {
-  const t = (await cdp("Target.getTargetInfo")).targetInfo ?? {};
+  // Target.* calls go out without a session, so a bare getTargetInfo describes the browser, not
+  // this session's tab. Ask the daemon which tab it holds (#2539); older daemons don't know "target".
+  let tid: string | null = null;
+  try { tid = (await _send({ meta: "target" })).target_id ?? null; } catch {}
+  const t = (await cdp("Target.getTargetInfo", tid ? { targetId: tid } : {})).targetInfo ?? {};
   return { targetId: t.targetId ?? null, url: t.url ?? "", title: t.title ?? "" };
 }
 
@@ -160,18 +178,41 @@ async function _mark_tab() {
   try { await cdp("Runtime.evaluate", { expression: "if(!document.title.startsWith('\u{1F7E2}'))document.title='\u{1F7E2} '+document.title" }); } catch {}
 }
 
+/** Make `target_id` this session's tab. Never brings it to the front on Alex's screen (#2539):
+ *  CDP clicks, typing, js() and screenshots all work on a background tab. show_tab() is for when Alex must see it. */
 export async function switch_tab(target_id: string): Promise<string> {
   try { await cdp("Runtime.evaluate", { expression: "if(document.title.startsWith('\u{1F7E2} '))document.title=document.title.slice(2)" }); } catch {}
-  await cdp("Target.activateTarget", { targetId: target_id });
   const sid = (await cdp("Target.attachToTarget", { targetId: target_id, flatten: true })).sessionId;
   await _send({ meta: "set_session", session_id: sid });
   await _mark_tab();
   return sid;
 }
 
+/** Bring a tab to the front on Alex's screen. Only for handoffs (auth walls, "look at this"). Default: this session's tab. */
+export async function show_tab(target_id?: string): Promise<string> {
+  const tid = target_id ?? (await current_tab()).targetId;
+  await cdp("Target.activateTarget", { targetId: tid });
+  return tid;
+}
+
+let _ownTabUsed = false;
+
 export async function new_tab(url = "about:blank"): Promise<string> {
+  // A per-session daemon starts on its own blank background tab: the first new_tab uses it (#2539).
+  if (process.env.BU_OWN_TAB === "1" && !_ownTabUsed) {
+    _ownTabUsed = true;
+    try {
+      const cur = await current_tab();
+      if (cur.targetId && cur.url === "about:blank") {
+        await _mark_tab();
+        if (url !== "about:blank") await goto(url);
+        return cur.targetId;
+      }
+    } catch {}
+  }
   // Always create blank, then goto: passing url to createTarget races with attach.
-  const tid = (await cdp("Target.createTarget", { url: "about:blank" })).targetId;
+  // background: true keeps the new tab from taking focus in Alex's window (#2539).
+  const tid = (await cdp("Target.createTarget", { url: "about:blank", background: true })).targetId;
   await switch_tab(tid);
   if (url !== "about:blank") await goto(url);
   return tid;
@@ -186,11 +227,17 @@ export async function close_tab(target_id: string) {
 /** Open a tab for one job and close it afterwards, even on errors (#1376).
  *    await temp_tab("https://example.com", async (tid) => { console.log(await page_info()) }) */
 export async function temp_tab<T>(url: string, fn: (tid: string) => Promise<T>): Promise<T> {
+  let prev: string | null = null;
+  try { prev = (await current_tab()).targetId; } catch {}
   const tid = await new_tab(url);
   try {
     return await fn(tid);
   } finally {
     await close_tab(tid);
+    // Back to the tab the script was on, so the next call has a tab, not TabLost (#2540). Never activates it.
+    if (prev && prev !== tid) {
+      try { await switch_tab(prev); } catch {}
+    }
   }
 }
 

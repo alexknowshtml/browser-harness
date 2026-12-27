@@ -34,6 +34,10 @@ await rec("ensure_real_tab", () => h.ensure_real_tab());
 let tid: string | null = null;
 await rec("temp_tab", () => h.temp_tab("https://example.com/tmp", async (t) => { tid = t; return (await h.page_info()).url; }));
 await rec("temp_tab closed", async () => (await h.list_tabs()).some((t) => t.targetId === tid));
+// temp_tab goes back to the tab the script was on; closing the current tab by hand gives TabLost (#2540).
+await rec("after temp_tab: previous tab", async () => (await h.current_tab()).url);
+await rec("close current: TabLost", async () => { await h.close_tab((await h.current_tab()).targetId!); return h.js("1"); });
+await rec("switch back again", async () => (await h.switch_tab((await h.list_tabs())[0].targetId)) != null);
 await rec("cdp error", () => h.cdp("Nope.x"));
 await rec("tabs end", async () => (await h.list_tabs()).map((t) => t.url));
 console.log(JSON.stringify(out));

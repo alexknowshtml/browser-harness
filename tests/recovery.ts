@@ -63,12 +63,17 @@ const evalTitle = { method: "Runtime.evaluate", params: { expression: "JSON.stri
   check(!!r5.result, "call after browser relaunch succeeds", r5);
   check((await Bun.file("/tmp/bu-rc1600.log").text()).includes(newId), "connected to the relaunched browser", newId);
 
-  // 6. Tab gone after reconnect -> falls back to first real page, still answers.
+  // 6. Tab gone after reconnect -> TabLost, never another tab (#2540). Picking a tab recovers.
   M.targets.delete(work.targetId);
   await ctl(M.port, "drop");
   await Bun.sleep(200);
   const r6 = await call("rc1600", evalTitle);
-  check(!!r6.result, "tab closed while disconnected: falls back to a real page", r6);
+  check(String(r6.error ?? "").startsWith(`TabLost: ${work.targetId}`), "tab closed while disconnected: TabLost, no other tab", r6);
+  const pick = (await call("rc1600", { method: "Target.getTargets", params: {} })).result.targetInfos.find((t: any) => t.type === "page");
+  const ns = (await call("rc1600", { method: "Target.attachToTarget", params: { targetId: pick.targetId, flatten: true } })).result.sessionId;
+  await call("rc1600", { meta: "set_session", session_id: ns });
+  const r6b = await call("rc1600", evalTitle);
+  check(!!r6b.result, "after TabLost, set_session to a picked tab answers", r6b);
 
   await stopDaemon("rc1600", p);
   M.server.stop(true);

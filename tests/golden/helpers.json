@@ -28,9 +28,9 @@
   [
    "current_tab",
    {
-    "targetId": "browser",
-    "url": "",
-    "title": ""
+    "targetId": "T00000001",
+    "url": "https://example.com/",
+    "title": "Example Domain"
    }
   ],
   [
@@ -181,8 +181,8 @@
    "ensure_real_tab",
    {
     "targetId": "T00000001",
-    "title": "🟢 Example Domain",
-    "url": "https://example.com/"
+    "url": "https://example.com/",
+    "title": "🟢 Example Domain"
    }
   ],
   [
@@ -194,13 +194,24 @@
    false
   ],
   [
+   "after temp_tab: previous tab",
+   "https://example.com/"
+  ],
+  [
+   "close current: TabLost",
+   "ERR:TabLost: T00000001 https://example.com/ -- open or pick a tab with new_tab()/switch_tab()"
+  ],
+  [
+   "switch back again",
+   true
+  ],
+  [
    "cdp error",
    "ERR:{'code': -32601, 'message': \"'Nope.x' wasn't found\"}"
   ],
   [
    "tabs end",
    [
-    "https://example.com/",
     "chrome://newtab/",
     "https://example.net/b"
    ]
@@ -215,11 +226,10 @@
   "{\"method\":\"Network.enable\",\"params\":{},\"sessionId\":\"S00000003\"}",
   "{\"method\":\"Target.getTargets\",\"params\":{}}",
   "{\"method\":\"Target.getTargets\",\"params\":{}}",
-  "{\"method\":\"Target.getTargetInfo\",\"params\":{}}",
+  "{\"method\":\"Target.getTargetInfo\",\"params\":{\"targetId\":\"T00000001\"}}",
   "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"JSON.stringify({url:location.href,title:document.title,w:innerWidth,h:innerHeight,sx:scrollX,sy:scrollY,pw:document.documentElement.scrollWidth,ph:document.documentElement.scrollHeight})\",\"returnByValue\":true},\"sessionId\":\"S00000003\"}",
-  "{\"method\":\"Target.createTarget\",\"params\":{\"url\":\"about:blank\"}}",
+  "{\"method\":\"Target.createTarget\",\"params\":{\"url\":\"about:blank\",\"background\":true}}",
   "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(document.title.startsWith('🟢 '))document.title=document.title.slice(2)\"},\"sessionId\":\"S00000003\"}",
-  "{\"method\":\"Target.activateTarget\",\"params\":{\"targetId\":\"T00000004\"}}",
   "{\"method\":\"Target.attachToTarget\",\"params\":{\"targetId\":\"T00000004\",\"flatten\":true}}",
   "{\"method\":\"Page.enable\",\"params\":{},\"sessionId\":\"S00000005\"}",
   "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(!document.title.startsWith('🟢'))document.title='🟢 '+document.title\"},\"sessionId\":\"S00000005\"}",
@@ -259,7 +269,9 @@
   "{\"method\":\"Input.dispatchKeyEvent\",\"params\":{\"type\":\"keyDown\",\"key\":\"a\",\"code\":\"a\",\"modifiers\":10,\"windowsVirtualKeyCode\":97,\"nativeVirtualKeyCode\":97,\"text\":\"a\"},\"sessionId\":\"S00000005\"}",
   "{\"method\":\"Input.dispatchKeyEvent\",\"params\":{\"type\":\"char\",\"text\":\"a\",\"key\":\"a\",\"code\":\"a\",\"modifiers\":10,\"windowsVirtualKeyCode\":97,\"nativeVirtualKeyCode\":97},\"sessionId\":\"S00000005\"}",
   "{\"method\":\"Input.dispatchKeyEvent\",\"params\":{\"type\":\"keyUp\",\"key\":\"a\",\"code\":\"a\",\"modifiers\":10,\"windowsVirtualKeyCode\":97,\"nativeVirtualKeyCode\":97},\"sessionId\":\"S00000005\"}",
+  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"document.visibilityState\",\"returnByValue\":true,\"awaitPromise\":true},\"sessionId\":\"S00000005\"}",
   "{\"method\":\"Input.dispatchMouseEvent\",\"params\":{\"type\":\"mouseWheel\",\"x\":5,\"y\":6,\"deltaX\":0,\"deltaY\":-300},\"sessionId\":\"S00000005\"}",
+  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"document.visibilityState\",\"returnByValue\":true,\"awaitPromise\":true},\"sessionId\":\"S00000005\"}",
   "{\"method\":\"Input.dispatchMouseEvent\",\"params\":{\"type\":\"mouseWheel\",\"x\":5,\"y\":6,\"deltaX\":-50,\"deltaY\":100},\"sessionId\":\"S00000005\"}",
   "{\"method\":\"Page.captureScreenshot\",\"params\":{\"format\":\"png\",\"captureBeyondViewport\":false},\"sessionId\":\"S00000005\"}",
   "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"document.readyState\",\"returnByValue\":true,\"awaitPromise\":true},\"sessionId\":\"S00000005\"}",
@@ -278,37 +290,38 @@
   "{\"method\":\"Target.getTargets\",\"params\":{}}",
   "{\"method\":\"Target.getTargets\",\"params\":{}}",
   "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(document.title.startsWith('🟢 '))document.title=document.title.slice(2)\"},\"sessionId\":\"S00000005\"}",
-  "{\"method\":\"Target.activateTarget\",\"params\":{\"targetId\":\"T00000001\"}}",
   "{\"method\":\"Target.attachToTarget\",\"params\":{\"targetId\":\"T00000001\",\"flatten\":true}}",
   "{\"method\":\"Page.enable\",\"params\":{},\"sessionId\":\"S00000006\"}",
   "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(!document.title.startsWith('🟢'))document.title='🟢 '+document.title\"},\"sessionId\":\"S00000006\"}",
   "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(!document.title.startsWith('🟢'))document.title='🟢 '+document.title\"},\"sessionId\":\"S00000006\"}",
   "{\"method\":\"Target.getTargets\",\"params\":{}}",
-  "{\"method\":\"Target.getTargetInfo\",\"params\":{}}",
+  "{\"method\":\"Target.getTargetInfo\",\"params\":{\"targetId\":\"T00000001\"}}",
+  "{\"method\":\"Target.getTargetInfo\",\"params\":{\"targetId\":\"T00000001\"}}",
+  "{\"method\":\"Target.createTarget\",\"params\":{\"url\":\"about:blank\",\"background\":true}}",
   "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(document.title.startsWith('🟢 '))document.title=document.title.slice(2)\"},\"sessionId\":\"S00000006\"}",
-  "{\"method\":\"Target.activateTarget\",\"params\":{\"targetId\":\"T00000001\"}}",
+  "{\"method\":\"Target.attachToTarget\",\"params\":{\"targetId\":\"T00000007\",\"flatten\":true}}",
+  "{\"method\":\"Page.enable\",\"params\":{},\"sessionId\":\"S00000008\"}",
+  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(!document.title.startsWith('🟢'))document.title='🟢 '+document.title\"},\"sessionId\":\"S00000008\"}",
+  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(!document.title.startsWith('🟢'))document.title='🟢 '+document.title\"},\"sessionId\":\"S00000008\"}",
+  "{\"method\":\"Page.navigate\",\"params\":{\"url\":\"https://example.com/tmp\"},\"sessionId\":\"S00000008\"}",
+  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(!document.title.startsWith('🟢'))document.title='🟢 '+document.title\"},\"sessionId\":\"S00000008\"}",
+  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"JSON.stringify({url:location.href,title:document.title,w:innerWidth,h:innerHeight,sx:scrollX,sy:scrollY,pw:document.documentElement.scrollWidth,ph:document.documentElement.scrollHeight})\",\"returnByValue\":true},\"sessionId\":\"S00000008\"}",
+  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(document.title.startsWith('🟢 '))document.title=document.title.slice(2)\"},\"sessionId\":\"S00000008\"}",
+  "{\"method\":\"Target.getTargets\",\"params\":{}}",
   "{\"method\":\"Target.attachToTarget\",\"params\":{\"targetId\":\"T00000001\",\"flatten\":true}}",
-  "{\"method\":\"Page.enable\",\"params\":{},\"sessionId\":\"S00000007\"}",
-  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(!document.title.startsWith('🟢'))document.title='🟢 '+document.title\"},\"sessionId\":\"S00000007\"}",
-  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(!document.title.startsWith('🟢'))document.title='🟢 '+document.title\"},\"sessionId\":\"S00000007\"}",
-  "{\"method\":\"Target.createTarget\",\"params\":{\"url\":\"about:blank\"}}",
-  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(document.title.startsWith('🟢 '))document.title=document.title.slice(2)\"},\"sessionId\":\"S00000007\"}",
-  "{\"method\":\"Target.activateTarget\",\"params\":{\"targetId\":\"T00000008\"}}",
-  "{\"method\":\"Target.attachToTarget\",\"params\":{\"targetId\":\"T00000008\",\"flatten\":true}}",
   "{\"method\":\"Page.enable\",\"params\":{},\"sessionId\":\"S00000009\"}",
   "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(!document.title.startsWith('🟢'))document.title='🟢 '+document.title\"},\"sessionId\":\"S00000009\"}",
   "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(!document.title.startsWith('🟢'))document.title='🟢 '+document.title\"},\"sessionId\":\"S00000009\"}",
-  "{\"method\":\"Page.navigate\",\"params\":{\"url\":\"https://example.com/tmp\"},\"sessionId\":\"S00000009\"}",
-  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(!document.title.startsWith('🟢'))document.title='🟢 '+document.title\"},\"sessionId\":\"S00000009\"}",
-  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"JSON.stringify({url:location.href,title:document.title,w:innerWidth,h:innerHeight,sx:scrollX,sy:scrollY,pw:document.documentElement.scrollWidth,ph:document.documentElement.scrollHeight})\",\"returnByValue\":true},\"sessionId\":\"S00000009\"}",
   "{\"method\":\"Target.getTargets\",\"params\":{}}",
-  "{\"method\":\"Nope.x\",\"params\":{},\"sessionId\":\"S00000009\"}",
+  "{\"method\":\"Target.getTargetInfo\",\"params\":{\"targetId\":\"T00000001\"}}",
+  "{\"method\":\"Target.getTargetInfo\",\"params\":{\"targetId\":\"T00000001\"}}",
+  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"1\",\"returnByValue\":true,\"awaitPromise\":true},\"sessionId\":\"S00000009\"}",
   "{\"method\":\"Target.getTargets\",\"params\":{}}",
-  "{\"method\":\"Target.attachToTarget\",\"params\":{\"targetId\":\"T00000001\",\"flatten\":true}}",
+  "{\"method\":\"Target.getTargets\",\"params\":{}}",
+  "{\"method\":\"Target.attachToTarget\",\"params\":{\"targetId\":\"T00000002\",\"flatten\":true}}",
   "{\"method\":\"Page.enable\",\"params\":{},\"sessionId\":\"S0000000A\"}",
-  "{\"method\":\"DOM.enable\",\"params\":{},\"sessionId\":\"S0000000A\"}",
-  "{\"method\":\"Runtime.enable\",\"params\":{},\"sessionId\":\"S0000000A\"}",
-  "{\"method\":\"Network.enable\",\"params\":{},\"sessionId\":\"S0000000A\"}",
+  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(!document.title.startsWith('🟢'))document.title='🟢 '+document.title\"},\"sessionId\":\"S0000000A\"}",
+  "{\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"if(!document.title.startsWith('🟢'))document.title='🟢 '+document.title\"},\"sessionId\":\"S0000000A\"}",
   "{\"method\":\"Nope.x\",\"params\":{},\"sessionId\":\"S0000000A\"}",
   "{\"method\":\"Target.getTargets\",\"params\":{}}"
  ]
