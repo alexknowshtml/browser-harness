@@ -5,7 +5,7 @@ import { join, dirname } from "node:path";
 import { connect } from "node:net";
 import { spawnSync } from "node:child_process";
 import { gunzipSync } from "node:zlib";
-import { report, labelAt, hostOf, flush_card, scrollPos } from "./card";
+import { report, labelAt, hostOf, flush_card, scrollPos, setOpeningTab, STOP_MESSAGE } from "./card";
 export { say, done } from "./card";
 
 const HERE = dirname(import.meta.path);
@@ -222,8 +222,14 @@ export async function new_tab(url = "about:blank"): Promise<string> {
   // Always create blank, then goto: passing url to createTarget races with attach.
   // background: true keeps the new tab from taking focus in Alex's window (#2539).
   const tid = (await cdp("Target.createTarget", { url: "about:blank", background: true })).targetId;
-  await switch_tab(tid);
-  if (url !== "about:blank") await goto(url);
+  setOpeningTab(tid);   // a Stop before we return closes it: the caller never gets its ID (andy#2582)
+  try {
+    await switch_tab(tid);
+    if (url !== "about:blank") await goto(url);
+  } catch (e) {
+    if (String((e as any)?.message ?? e).includes(STOP_MESSAGE)) await close_tab(tid);   // Stop landed before we returned the tab
+    throw e;
+  } finally { setOpeningTab(null); }
   return tid;
 }
 

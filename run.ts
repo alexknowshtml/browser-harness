@@ -6,7 +6,7 @@
 import * as helpers from "./helpers";
 import * as admin from "./admin";
 import { looksPython, PYTHON_TEXT } from "./lang";
-import { flush_card } from "./card";
+import { flush_card, startStopWatch } from "./card";
 
 const HELP = `Browser Harness (TypeScript)
 
@@ -59,6 +59,7 @@ async function main() {
   const js = new Bun.Transpiler({ loader: "ts" }).transformSync(hoistImports(code));
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
   const fn = new AsyncFunction(...names, "require", js);
+  startStopWatch(helpers.close_tab);   // Stop on the live page ends the run within a second (andy#2582)
   try {
     await fn(...names.map((k) => (scope as any)[k]), require);
   } finally {

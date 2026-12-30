@@ -57,6 +57,30 @@ async function shot(info: any): Promise<string> {
 export const STOP_MESSAGE = "Alex pressed Stop on the live browser page. Stop this browser task now and ask him before doing any more browser work.";
 let stopRequested = false;
 
+// Faster Stop (andy#2582): the run asks the bridge once a second, so a Stop lands mid-wait too. On a stop it
+// closes a tab new_tab was still opening (the caller never got its ID) and ends the process at once.
+let openingTab: string | null = null;
+export const setOpeningTab = (tid: string | null) => { openingTab = tid; };
+
+export function startStopWatch(closeTab: (tid: string) => Promise<void>): void {
+  if (!cardOn()) return;
+  const q = new URLSearchParams({ threadId: process.env.DISCORD_THREAD_ID!, key: NAME });
+  let asking = false;
+  const timer = setInterval(async () => {
+    if (asking) return;
+    asking = true;
+    try {
+      const r = await fetch(`${BRIDGE}/stop?${q}`, { signal: AbortSignal.timeout(900) });
+      if (!(((await r.json().catch(() => ({}))) as any)?.stop)) return;
+      clearInterval(timer);
+      if (openingTab) await closeTab(openingTab).catch(() => {});
+      console.error(`Error: ${STOP_MESSAGE}`);
+      process.exit(1);
+    } catch {} finally { asking = false; }
+  }, 1000);
+  (timer as any).unref?.();
+}
+
 async function post(body: Record<string, unknown>) {
   try {
     const r = await fetch(BRIDGE, {
