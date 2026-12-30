@@ -11,7 +11,7 @@ async function run(name: string) {
   const d = await startDaemon(name, ws);
   const cmd = ["bun", "tests/scenario.ts"];
   // Async spawn: spawnSync would block this process, and the mock browser lives in it.
-  const p = Bun.spawn(cmd, { cwd: DIR, env: { ...process.env, BU_NAME: name, BU_CDP_WS: ws }, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn(cmd, { cwd: DIR, env: { ...process.env, BU_CARD: "0", BU_NAME: name, BU_CDP_WS: ws }, stdout: "pipe", stderr: "pipe" });
   const kill = setTimeout(() => p.kill(), 60_000);
   const r = { stdout: await new Response(p.stdout).text(), stderr: await new Response(p.stderr).text(), status: await p.exited };
   clearTimeout(kill);
