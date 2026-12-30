@@ -23,12 +23,16 @@ export const cardOn = () => !!process.env.DISCORD_THREAD_ID && process.env.BU_CA
 const CURSOR_ID = "__bh_card_cursor";
 // Built with createElementNS, never innerHTML: Trusted Types pages (Google, GitHub) block innerHTML.
 const cursorJs = (x: number, y: number) => `(() => { const n = 'http://www.w3.org/2000/svg';
+  // Twice the old size, so it reads on a phone. Near the bottom or right edge the pointer flips so it stays in frame.
+  const fy = ${y} > innerHeight - 110 ? -1 : 1, fx = ${x} > innerWidth - 90 ? -1 : 1;
   const s = document.createElementNS(n, 'svg'); s.id = '${CURSOR_ID}';
-  s.setAttribute('width', '60'); s.setAttribute('height', '60'); s.setAttribute('viewBox', '0 0 60 60');
-  s.style.cssText = 'position:fixed;left:${x - 18}px;top:${y - 18}px;z-index:2147483647;pointer-events:none';
-  const add = (tag, attrs) => { const e = document.createElementNS(n, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); s.appendChild(e); };
-  add('circle', { cx: 18, cy: 18, r: 15, fill: 'rgba(240,178,50,.28)', stroke: '#f0b232', 'stroke-width': 2.5 });
-  add('path', { d: 'M18 18 L18 44 L25 37 L30 49 L35 47 L30 35 L40 35 Z', fill: '#111', stroke: '#fff', 'stroke-width': 2.2, 'stroke-linejoin': 'round' });
+  s.setAttribute('width', '240'); s.setAttribute('height', '240'); s.setAttribute('viewBox', '-60 -60 120 120');
+  s.style.cssText = 'position:fixed;left:${x - 120}px;top:${y - 120}px;z-index:2147483647;pointer-events:none;overflow:visible';
+  const g = s;   // the 240px box over a 120-unit viewBox draws everything at 2x
+  const add = (tag, attrs, parent) => { const e = document.createElementNS(n, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+  add('circle', { cx: 0, cy: 0, r: 15, fill: 'rgba(240,178,50,.32)', stroke: '#f0b232', 'stroke-width': 2.5 }, g);
+  const arrow = add('g', { transform: 'scale(' + fx + ',' + fy + ')' }, g);
+  add('path', { d: 'M0 0 L0 26 L7 19 L12 31 L17 29 L12 17 L22 17 Z', fill: '#111', stroke: '#fff', 'stroke-width': 2.2, 'stroke-linejoin': 'round' }, arrow);
   document.documentElement.appendChild(s); })()`;
 
 async function frame(cursor?: { x: number; y: number }): Promise<string | undefined> {
@@ -72,7 +76,9 @@ export async function report(step: string, shot: "auto" | "force" | "none" = "au
     const image = want ? await frame(cursor).catch(() => undefined) : undefined;
     if (image) { lastFrameAt = Date.now(); dirty = false; } else dirty = true;
     const glide = image && scrollFrom !== undefined ? await glideShot(scrollFrom).catch(() => undefined) : undefined;
-    await post({ step, url: tab.url || undefined, targetId: tab.targetId || undefined, image, ...(glide ? { scroll: glide } : {}), ...extra });
+    // A click frame holds the card for one edit, so a page load right after can't replace it unseen
+    const hold = image && cursor ? { hold: true } : {};
+    await post({ step, url: tab.url || undefined, targetId: tab.targetId || undefined, image, ...(glide ? { scroll: glide } : {}), ...hold, ...extra });
   } catch {} finally { busy = false; }
 }
 
