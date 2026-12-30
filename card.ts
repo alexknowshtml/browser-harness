@@ -53,19 +53,25 @@ async function shot(info: any): Promise<string> {
   return r.data;
 }
 
+// Stop on the live page (andy#2581): the bridge answers the next frame with stop: true, and the step that sent it throws
+export const STOP_MESSAGE = "Alex pressed Stop on the live browser page. Stop this browser task now and ask him before doing any more browser work.";
+let stopRequested = false;
+
 async function post(body: Record<string, unknown>) {
   try {
-    await fetch(BRIDGE, {
+    const r = await fetch(BRIDGE, {
       method: "POST", headers: { "Content-Type": "application/json" },
       // Inside a detached job the frames feed the job's own card instead of a second Browser card (andy#2576)
       body: JSON.stringify({ threadId: process.env.DISCORD_THREAD_ID, key: NAME, ...(process.env.ANDY_DETACHED_JOB ? { jobId: process.env.ANDY_DETACHED_JOB } : {}), ...body }),
       signal: AbortSignal.timeout(3000),
     });
+    if (((await r.json().catch(() => ({}))) as any)?.stop) stopRequested = true;
   } catch {}
 }
 
 /** Send one step. shot: "auto" = a frame if FRAME_GAP_MS has passed, "force" = always, "none" = text only
- *  (right after a navigate the page is still the old one). Never throws: the card must not break browser work. */
+ *  (right after a navigate the page is still the old one). Card failures never throw: the card must not break
+ *  browser work. The one throw is Alex's Stop from the live page, which is meant to end the run. */
 export async function report(step: string, shot: "auto" | "force" | "none" = "auto", extra: Record<string, unknown> = {}, cursor?: { x: number; y: number }, scrollFrom?: number) {
   if (!cardOn() || busy) return;
   busy = true;
@@ -81,6 +87,7 @@ export async function report(step: string, shot: "auto" | "force" | "none" = "au
     const hold = image && cursor ? { hold: true } : {};
     await post({ step, url: tab.url || undefined, targetId: tab.targetId || undefined, image, ...(glide ? { scroll: glide } : {}), ...hold, ...extra });
   } catch {} finally { busy = false; }
+  if (stopRequested) throw new Error(STOP_MESSAGE);
 }
 
 /** Window scroll position before a scroll, so the frame after it can glide (null when the card is off). */
