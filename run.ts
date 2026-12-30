@@ -6,6 +6,7 @@
 import * as helpers from "./helpers";
 import * as admin from "./admin";
 import { looksPython, PYTHON_TEXT } from "./lang";
+import { flush_card } from "./card";
 
 const HELP = `Browser Harness (TypeScript)
 
@@ -58,7 +59,11 @@ async function main() {
   const js = new Bun.Transpiler({ loader: "ts" }).transformSync(hoistImports(code));
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
   const fn = new AsyncFunction(...names, "require", js);
-  await fn(...names.map((k) => (scope as any)[k]), require);
+  try {
+    await fn(...names.map((k) => (scope as any)[k]), require);
+  } finally {
+    await flush_card();   // the Browser card shows where this run stopped (andy#2576)
+  }
 }
 
 if (import.meta.main) main().then(

@@ -5,6 +5,8 @@ import { join, dirname } from "node:path";
 import { connect } from "node:net";
 import { spawnSync } from "node:child_process";
 import { gunzipSync } from "node:zlib";
+import { report, labelAt, hostOf, flush_card } from "./card";
+export { say, done } from "./card";
 
 const HERE = dirname(import.meta.path);
 function loadEnv() {
@@ -57,6 +59,7 @@ export async function drain_events(): Promise<any[]> {
 // --- navigation / page ---
 export async function goto(url: string): Promise<any> {
   const r = await cdp("Page.navigate", { url });
+  await report(`Opening ${hostOf(url)}`, "none");
   let host = "";
   try { host = new URL(url).hostname; } catch {}
   const d = join(HERE, "domain-skills", host.replace(/^www\./, "").split(".")[0]);
@@ -90,12 +93,15 @@ export async function page_info(): Promise<any> {
 
 // --- input ---
 export async function click(x: number, y: number, button = "left", clicks = 1) {
+  const label = await labelAt(x, y);
   await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button, clickCount: clicks });
   await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button, clickCount: clicks });
+  await report(label ? `Clicking “${label}”` : "Clicking");
 }
 
 export async function type_text(text: string) {
   await cdp("Input.insertText", { text });
+  await report("Typing");   // never the text itself: it can be a password
 }
 
 const _KEYS: Record<string, [number, string, string]> = {
@@ -116,6 +122,7 @@ export async function press_key(key: string, modifiers = 0) {
   await cdp("Input.dispatchKeyEvent", { type: "keyDown", ...base, ...(text ? { text } : {}) });
   if (text && pyLen(text) === 1) await cdp("Input.dispatchKeyEvent", { type: "char", text, ...base });
   await cdp("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+  if (pyLen(key) > 1) await report(`Pressing ${key}`);
 }
 
 export async function scroll(x: number, y: number, dy = -300, dx = 0) {
@@ -131,9 +138,10 @@ export async function scroll(x: number, y: number, dy = -300, dx = 0) {
       while (el && el !== document.body && el !== document.documentElement && !can(el)) el = el.parentElement;
       (el && el !== document.body && el !== document.documentElement ? el : window).scrollBy(dx, dy);
     })()`);
-    return;
+  } else {
+    await cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: dx, deltaY: dy });
   }
-  await cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: dx, deltaY: dy });
+  await report(dy > 0 ? "Scrolling down" : dy < 0 ? "Scrolling up" : "Scrolling");
 }
 
 // --- visual ---
@@ -268,7 +276,7 @@ export const wait = (seconds = 1.0) => Bun.sleep(seconds * 1000);
 export async function wait_for_load(timeout = 15.0): Promise<boolean> {
   const deadline = Date.now() + timeout * 1000;
   while (Date.now() < deadline) {
-    if ((await js("document.readyState")) === "complete") return true;
+    if ((await js("document.readyState")) === "complete") { await flush_card(); return true; }
     await Bun.sleep(300);
   }
   return false;
