@@ -5,7 +5,7 @@ import { join, dirname } from "node:path";
 import { connect } from "node:net";
 import { spawnSync } from "node:child_process";
 import { gunzipSync } from "node:zlib";
-import { report, labelAt, hostOf, flush_card } from "./card";
+import { report, labelAt, hostOf, flush_card, scrollPos } from "./card";
 export { say, done } from "./card";
 
 const HERE = dirname(import.meta.path);
@@ -126,6 +126,7 @@ export async function press_key(key: string, modifiers = 0) {
 }
 
 export async function scroll(x: number, y: number, dy = -300, dx = 0) {
+  const from = await scrollPos();   // Browser card glide (andy#2576); null when the card is off
   // A hidden tab never acks a mouseWheel event, so the call hangs. Agent tabs now stay in the background
   // (#2539): scroll them in page JS (a synthetic wheel event for listeners, then scrollBy on the nearest
   // scrollable element under the point). Visible tabs keep the real wheel event.
@@ -141,7 +142,7 @@ export async function scroll(x: number, y: number, dy = -300, dx = 0) {
   } else {
     await cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: dx, deltaY: dy });
   }
-  await report(dy > 0 ? "Scrolling down" : dy < 0 ? "Scrolling up" : "Scrolling");
+  await report(dy > 0 ? "Scrolling down" : dy < 0 ? "Scrolling up" : "Scrolling", "auto", {}, undefined, from ?? undefined);
 }
 
 // --- visual ---

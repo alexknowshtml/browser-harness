@@ -9,6 +9,7 @@ import { cdp, current_tab, page_info, NAME } from "./helpers";
 const BRIDGE = process.env.BU_CARD_URL || "http://localhost:2643/browser-card";
 const FRAME_GAP_MS = 2500;
 const CLICK_GAP_MS = 1000;
+const GLIDE_MAX_SCREENS = 1.5;
 const FRAME_WIDTH = 960;
 
 let lastFrameAt = 0;
@@ -60,18 +61,41 @@ async function post(body: Record<string, unknown>) {
 
 /** Send one step. shot: "auto" = a frame if FRAME_GAP_MS has passed, "force" = always, "none" = text only
  *  (right after a navigate the page is still the old one). Never throws: the card must not break browser work. */
-export async function report(step: string, shot: "auto" | "force" | "none" = "auto", extra: Record<string, unknown> = {}, cursor?: { x: number; y: number }) {
+export async function report(step: string, shot: "auto" | "force" | "none" = "auto", extra: Record<string, unknown> = {}, cursor?: { x: number; y: number }, scrollFrom?: number) {
   if (!cardOn() || busy) return;
   busy = true;
   try {
     lastStep = step;
     const tab = await current_tab().catch(() => ({ targetId: null, url: "" }));
-    const gap = cursor ? CLICK_GAP_MS : FRAME_GAP_MS;   // clicks are the steps worth seeing
+    const gap = cursor || scrollFrom !== undefined ? CLICK_GAP_MS : FRAME_GAP_MS;   // clicks and scrolls are the steps worth seeing
     const want = shot === "force" || (shot === "auto" && Date.now() - lastFrameAt >= gap);
     const image = want ? await frame(cursor).catch(() => undefined) : undefined;
     if (image) { lastFrameAt = Date.now(); dirty = false; } else dirty = true;
-    await post({ step, url: tab.url || undefined, targetId: tab.targetId || undefined, image, ...extra });
+    const glide = image && scrollFrom !== undefined ? await glideShot(scrollFrom).catch(() => undefined) : undefined;
+    await post({ step, url: tab.url || undefined, targetId: tab.targetId || undefined, image, ...(glide ? { scroll: glide } : {}), ...extra });
   } catch {} finally { busy = false; }
+}
+
+/** Window scroll position before a scroll, so the frame after it can glide (null when the card is off). */
+export async function scrollPos(): Promise<number | null> {
+  if (!cardOn()) return null;
+  try { return (await page_info()).sy ?? null; } catch { return null; }
+}
+
+/** One capture tall enough to hold the page before and after a scroll. The bridge slides a viewport-sized
+ *  window down it (andy#2576 option A). Rows are in the image's own pixels. Long scrolls (over 1.5 screens) and
+ *  scrolls inside an inner panel (the window didn't move) return undefined, and the card falls back to the fade. */
+async function glideShot(from: number): Promise<{ image: string; from: number; to: number } | undefined> {
+  const info = await page_info();
+  const to = info.sy, d = to - from;
+  if (!d || Math.abs(d) > info.h * GLIDE_MAX_SCREENS) return undefined;
+  const top = Math.min(from, to);
+  const scale = Math.min(1, FRAME_WIDTH / Math.max(1, info.w));
+  const r = await cdp("Page.captureScreenshot", {
+    format: "jpeg", quality: 60, captureBeyondViewport: true,
+    clip: { x: info.sx, y: top, width: info.w, height: info.h + Math.abs(d), scale },
+  });
+  return { image: r.data, from: Math.round((from - top) * scale), to: Math.round((to - top) * scale) };
 }
 
 /** End of a harness run: if the last step went out without a frame, send one now so the card shows where it stopped. */
