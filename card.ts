@@ -57,7 +57,8 @@ async function post(body: Record<string, unknown>) {
   try {
     await fetch(BRIDGE, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ threadId: process.env.DISCORD_THREAD_ID, key: NAME, ...body }),
+      // Inside a detached job the frames feed the job's own card instead of a second Browser card (andy#2576)
+      body: JSON.stringify({ threadId: process.env.DISCORD_THREAD_ID, key: NAME, ...(process.env.ANDY_DETACHED_JOB ? { jobId: process.env.ANDY_DETACHED_JOB } : {}), ...body }),
       signal: AbortSignal.timeout(3000),
     });
   } catch {}
