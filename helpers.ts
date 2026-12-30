@@ -96,7 +96,7 @@ export async function click(x: number, y: number, button = "left", clicks = 1) {
   const label = await labelAt(x, y);
   await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button, clickCount: clicks });
   await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button, clickCount: clicks });
-  await report(label ? `Clicking “${label}”` : "Clicking");
+  await report(label ? `Clicking “${label}”` : "Clicking", "auto", {}, { x, y });   // frame shows a drawn cursor at the click
 }
 
 export async function type_text(text: string) {

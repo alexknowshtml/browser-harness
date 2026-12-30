@@ -8,6 +8,7 @@ import { cdp, current_tab, page_info, NAME } from "./helpers";
 
 const BRIDGE = process.env.BU_CARD_URL || "http://localhost:2643/browser-card";
 const FRAME_GAP_MS = 2500;
+const CLICK_GAP_MS = 1000;
 const FRAME_WIDTH = 960;
 
 let lastFrameAt = 0;
@@ -17,9 +18,28 @@ let busy = false;       // never report from inside a report (page_info/js calls
 
 export const cardOn = () => !!process.env.DISCORD_THREAD_ID && process.env.BU_CARD !== "0";
 
-async function frame(): Promise<string | undefined> {
+// A drawn pointer and click ring for the frame: CDP clicks move no real cursor, and screenshots never show one.
+const CURSOR_ID = "__bh_card_cursor";
+// Built with createElementNS, never innerHTML: Trusted Types pages (Google, GitHub) block innerHTML.
+const cursorJs = (x: number, y: number) => `(() => { const n = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(n, 'svg'); s.id = '${CURSOR_ID}';
+  s.setAttribute('width', '60'); s.setAttribute('height', '60'); s.setAttribute('viewBox', '0 0 60 60');
+  s.style.cssText = 'position:fixed;left:${x - 18}px;top:${y - 18}px;z-index:2147483647;pointer-events:none';
+  const add = (tag, attrs) => { const e = document.createElementNS(n, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); s.appendChild(e); };
+  add('circle', { cx: 18, cy: 18, r: 15, fill: 'rgba(240,178,50,.28)', stroke: '#f0b232', 'stroke-width': 2.5 });
+  add('path', { d: 'M18 18 L18 44 L25 37 L30 49 L35 47 L30 35 L40 35 Z', fill: '#111', stroke: '#fff', 'stroke-width': 2.2, 'stroke-linejoin': 'round' });
+  document.documentElement.appendChild(s); })()`;
+
+async function frame(cursor?: { x: number; y: number }): Promise<string | undefined> {
   const info = await page_info();
   if (info?.dialog) return undefined;
+  if (cursor) await cdp("Runtime.evaluate", { expression: cursorJs(Number(cursor.x), Number(cursor.y)) }).catch(() => {});
+  try { return await shot(info); } finally {
+    if (cursor) await cdp("Runtime.evaluate", { expression: `document.getElementById('${CURSOR_ID}')?.remove()` }).catch(() => {});
+  }
+}
+
+async function shot(info: any): Promise<string> {
   const scale = Math.min(1, FRAME_WIDTH / Math.max(1, info.w));
   const r = await cdp("Page.captureScreenshot", {
     format: "jpeg", quality: 60,
@@ -40,14 +60,15 @@ async function post(body: Record<string, unknown>) {
 
 /** Send one step. shot: "auto" = a frame if FRAME_GAP_MS has passed, "force" = always, "none" = text only
  *  (right after a navigate the page is still the old one). Never throws: the card must not break browser work. */
-export async function report(step: string, shot: "auto" | "force" | "none" = "auto", extra: Record<string, unknown> = {}) {
+export async function report(step: string, shot: "auto" | "force" | "none" = "auto", extra: Record<string, unknown> = {}, cursor?: { x: number; y: number }) {
   if (!cardOn() || busy) return;
   busy = true;
   try {
     lastStep = step;
     const tab = await current_tab().catch(() => ({ targetId: null, url: "" }));
-    const want = shot === "force" || (shot === "auto" && Date.now() - lastFrameAt >= FRAME_GAP_MS);
-    const image = want ? await frame().catch(() => undefined) : undefined;
+    const gap = cursor ? CLICK_GAP_MS : FRAME_GAP_MS;   // clicks are the steps worth seeing
+    const want = shot === "force" || (shot === "auto" && Date.now() - lastFrameAt >= gap);
+    const image = want ? await frame(cursor).catch(() => undefined) : undefined;
     if (image) { lastFrameAt = Date.now(); dirty = false; } else dirty = true;
     await post({ step, url: tab.url || undefined, targetId: tab.targetId || undefined, image, ...extra });
   } catch {} finally { busy = false; }
@@ -76,7 +97,7 @@ export async function labelAt(x: number, y: number): Promise<string> {
       expression: `(() => { let e = document.elementFromPoint(${Number(x)}, ${Number(y)});
         for (let i = 0; e && i < 4; i++, e = e.parentElement) {
           const t = (e.getAttribute('aria-label') || e.innerText || e.getAttribute('placeholder') || e.getAttribute('title') || '').trim().replace(/\\s+/g, ' ');
-          if (t) return t.slice(0, 60);
+          if (t) return t.length > 48 ? t.slice(0, 47).trimEnd() + '…' : t;
         } return ''; })()`,
     });
     return r?.result?.value || "";
