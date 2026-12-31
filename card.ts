@@ -23,7 +23,7 @@ let busy = false;       // never report from inside a report (page_info/js calls
  * Alex sees the browser, and helpers copy BU_CARD=0 from older runs pasted into their brief (Kit zap jobs, Wed Dec 30
  * and Thu Dec 31, ran frameless). BU_CARD=private turns it off everywhere, for a page that must stay out of the thread.
  */
-export function cardWanted(env: Record<string, string | undefined>): boolean {
+function cardWanted(env: Record<string, string | undefined>): boolean {
   if (!env.DISCORD_THREAD_ID || env.BU_CARD === "private") return false;
   return env.BU_CARD !== "0" || !!env.ANDY_DETACHED_JOB;
 }
