@@ -81,6 +81,9 @@ export function startStopWatch(closeTab: (tid: string) => Promise<void>): void {
   (timer as any).unref?.();
 }
 
+let stepSeq = 0, stepId = "";
+const RUN_ID = `${process.pid.toString(36)}${Date.now().toString(36)}`;   // unique across the run's separate processes
+
 async function post(body: Record<string, unknown>) {
   try {
     const r = await fetch(BRIDGE, {
@@ -100,6 +103,10 @@ export async function report(step: string, shot: "auto" | "force" | "none" = "au
   if (!cardOn() || busy) return;
   busy = true;
   try {
+    // Each browser action gets its own ID, so the card counts it even when its words repeat: four pages on one
+    // site all read "Opening iana.org" and the count sat at 2 (Wed Dec 30). A re-send of the same step keeps its ID.
+    const { again, ...rest } = extra;
+    if (!again || !stepId) stepId = `${RUN_ID}-${++stepSeq}`;
     lastStep = step;
     const tab = await current_tab().catch(() => ({ targetId: null, url: "" }));
     const gap = cursor || scrollFrom !== undefined ? CLICK_GAP_MS : FRAME_GAP_MS;   // clicks and scrolls are the steps worth seeing
@@ -109,7 +116,7 @@ export async function report(step: string, shot: "auto" | "force" | "none" = "au
     const glide = image && scrollFrom !== undefined ? await glideShot(scrollFrom).catch(() => undefined) : undefined;
     // A click frame holds the card for one edit, so a page load right after can't replace it unseen
     const hold = image && cursor ? { hold: true } : {};
-    await post({ step, url: tab.url || undefined, targetId: tab.targetId || undefined, image, ...(glide ? { scroll: glide } : {}), ...hold, ...extra });
+    await post({ step, stepId, url: tab.url || undefined, targetId: tab.targetId || undefined, image, ...(glide ? { scroll: glide } : {}), ...hold, ...rest });
   } catch {} finally { busy = false; }
   if (stopRequested) throw new Error(STOP_MESSAGE);
 }
@@ -138,7 +145,7 @@ async function glideShot(from: number): Promise<{ image: string; from: number; t
 
 /** End of a harness run: if the last step went out without a frame, send one now so the card shows where it stopped. */
 export async function flush_card() {
-  if (cardOn() && dirty && lastStep) await report(lastStep, "force");
+  if (cardOn() && dirty && lastStep) await report(lastStep, "force", { again: true });
 }
 
 /** Your own words for what the browser is doing now. */
@@ -146,7 +153,7 @@ export async function say(step: string) { await report(step, "force"); }
 
 /** Settle the card with a final frame and a one-line result. */
 export async function done(result: string) {
-  await report(lastStep || "Done", "force", { final: true, result });
+  await report(lastStep || "Done", "force", { final: true, result, again: true });
   dirty = false;
 }
 
