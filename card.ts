@@ -154,6 +154,9 @@ async function glideShot(from: number): Promise<{ image: string; from: number; t
   return { image: r.data, from: Math.round((from - top) * scale), to: Math.round((to - top) * scale) };
 }
 
+/** The page changed after the last frame (a click fires after its frame), so the end-of-run flush sends a fresh one. */
+export function frame_stale() { if (cardOn()) dirty = true; }
+
 /** End of a harness run: if the last step went out without a frame, send one now so the card shows where it stopped. */
 export async function flush_card() {
   if (cardOn() && dirty && lastStep) await report(lastStep, "force", { again: true });

@@ -5,7 +5,7 @@ import { join, dirname } from "node:path";
 import { connect } from "node:net";
 import { spawnSync } from "node:child_process";
 import { gunzipSync } from "node:zlib";
-import { report, labelAt, hostOf, flush_card, scrollPos, setOpeningTab, STOP_MESSAGE } from "./card";
+import { report, labelAt, hostOf, flush_card, frame_stale, scrollPos, setOpeningTab, STOP_MESSAGE } from "./card";
 export { say, done } from "./card";
 
 const HERE = dirname(import.meta.path);
@@ -94,9 +94,12 @@ export async function page_info(): Promise<any> {
 // --- input ---
 export async function click(x: number, y: number, button = "left", clicks = 1) {
   const label = await labelAt(x, y);
+  // Frame first, with a drawn cursor at the click point: a frame taken after the click showed the page the click
+  // had already changed (Plaid form drawn under "Clicking Plaid Link", Thu Dec 31). The next step's frame shows the result.
+  await report(label ? `Clicking “${label}”` : "Clicking", "auto", {}, { x, y });
   await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button, clickCount: clicks });
   await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button, clickCount: clicks });
-  await report(label ? `Clicking “${label}”` : "Clicking", "auto", {}, { x, y });   // frame shows a drawn cursor at the click
+  frame_stale();   // a run that ends on this click still shows where it landed
 }
 
 export async function type_text(text: string) {
