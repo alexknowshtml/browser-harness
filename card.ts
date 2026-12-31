@@ -36,15 +36,20 @@ const CURSOR_ID = "__bh_card_cursor";
 const cursorJs = (x: number, y: number) => `(() => { const n = 'http://www.w3.org/2000/svg';
   // Twice the old size, so it reads on a phone. Near the bottom or right edge the pointer flips so it stays in frame.
   const fy = ${y} > innerHeight - 110 ? -1 : 1, fx = ${x} > innerWidth - 90 ? -1 : 1;
-  const s = document.createElementNS(n, 'svg'); s.id = '${CURSOR_ID}';
+  // The page's CSS must not reach the cursor: example.com's 'svg { margin: -2.75em auto 0 }' moved the ring 44px up
+  // (Thu Dec 31). A host div with all:initial holds the SVG inside a shadow root, where page selectors never match.
+  const host = document.createElement('div'); host.id = '${CURSOR_ID}';
+  host.style.cssText = 'all:initial;position:fixed;left:${x - 120}px;top:${y - 120}px;width:240px;height:240px;margin:0;z-index:2147483647;pointer-events:none;overflow:visible';
+  const s = document.createElementNS(n, 'svg');
   s.setAttribute('width', '240'); s.setAttribute('height', '240'); s.setAttribute('viewBox', '-60 -60 120 120');
-  s.style.cssText = 'position:fixed;left:${x - 120}px;top:${y - 120}px;z-index:2147483647;pointer-events:none;overflow:visible';
+  s.style.cssText = 'display:block;margin:0;overflow:visible';
+  host.attachShadow({ mode: 'open' }).appendChild(s);
   const g = s;   // the 240px box over a 120-unit viewBox draws everything at 2x
   const add = (tag, attrs, parent) => { const e = document.createElementNS(n, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
   add('circle', { cx: 0, cy: 0, r: 15, fill: 'rgba(240,178,50,.32)', stroke: '#f0b232', 'stroke-width': 2.5 }, g);
   const arrow = add('g', { transform: 'scale(' + fx + ',' + fy + ')' }, g);
   add('path', { d: 'M0 0 L0 26 L7 19 L12 31 L17 29 L12 17 L22 17 Z', fill: '#111', stroke: '#fff', 'stroke-width': 2.2, 'stroke-linejoin': 'round' }, arrow);
-  document.documentElement.appendChild(s); })()`;
+  document.documentElement.appendChild(host); })()`;
 
 async function frame(cursor?: { x: number; y: number }): Promise<string | undefined> {
   const info = await page_info();
