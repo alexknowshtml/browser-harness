@@ -8,7 +8,7 @@ const DIR = resolve(import.meta.dir, "..");
 const NAME = "t1604-runner";
 
 async function run(cmd: string[], input: string, env: Record<string, string>) {
-  const p = Bun.spawn(cmd, { cwd: DIR, env: { ...process.env, BU_CARD: "0", ...env }, stdin: new Blob([input]), stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn(cmd, { cwd: DIR, env: { ...process.env, BU_CARD: "private", ...env }, stdin: new Blob([input]), stdout: "pipe", stderr: "pipe" });
   const kill = setTimeout(() => p.kill(), 60_000);
   const r = { out: await new Response(p.stdout).text(), err: await new Response(p.stderr).text(), code: await p.exited };
   clearTimeout(kill);

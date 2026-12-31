@@ -1,6 +1,7 @@
 // Live Browser card (andy#2576). After each page load, click, scroll or typing step, send the thread's Browser card
 // one plain step line, plus a small JPEG frame at most every FRAME_GAP_MS. The bridge keeps one card per session
-// (BU_NAME) and edits it at most every 3s. On only when DISCORD_THREAD_ID is set; BU_CARD=0 turns it off.
+// (BU_NAME) and edits it at most every 3s. On only when DISCORD_THREAD_ID is set; BU_CARD=0 turns it off outside a
+// detached job, BU_CARD=private everywhere.
 //
 //   say("Scrolling to the main video")   your own words for the step (also sends a fresh frame)
 //   done("Capacity changed from 40 to 60") settle the card: final frame + one-line result
@@ -17,7 +18,17 @@ let dirty = false;      // a step went out without a frame
 let lastStep = "";
 let busy = false;       // never report from inside a report (page_info/js calls back into helpers)
 
-export const cardOn = () => !!process.env.DISCORD_THREAD_ID && process.env.BU_CARD !== "0";
+/**
+ * BU_CARD=0 turns the card off, except inside a detached job (ANDY_DETACHED_JOB set): its job card is the only place
+ * Alex sees the browser, and helpers copy BU_CARD=0 from older runs pasted into their brief (Kit zap jobs, Wed Dec 30
+ * and Thu Dec 31, ran frameless). BU_CARD=private turns it off everywhere, for a page that must stay out of the thread.
+ */
+export function cardWanted(env: Record<string, string | undefined>): boolean {
+  if (!env.DISCORD_THREAD_ID || env.BU_CARD === "private") return false;
+  return env.BU_CARD !== "0" || !!env.ANDY_DETACHED_JOB;
+}
+
+export const cardOn = () => cardWanted(process.env);
 
 // A drawn pointer and click ring for the frame: CDP clicks move no real cursor, and screenshots never show one.
 const CURSOR_ID = "__bh_card_cursor";
