@@ -58,6 +58,7 @@ export async function drain_events(): Promise<any[]> {
 
 // --- navigation / page ---
 export async function goto(url: string): Promise<any> {
+  await flush_card();   // the page we're leaving gets its frame if no wait() or step sent one
   const r = await cdp("Page.navigate", { url });
   await report(`Opening ${hostOf(url)}`, "none");
   let host = "";
@@ -153,6 +154,7 @@ export async function screenshot(path = "/tmp/shot.png", full = false, max_dim =
   const r = await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: full });
   const raw = Buffer.from(r.data, "base64");
   writeFileSync(path, raw);
+  await flush_card();   // you judged the page ready, so the card shows it too
   try {
     const w = raw.readUInt32BE(16), h = raw.readUInt32BE(20);
     if (Math.max(w, h) > max_dim) {
@@ -280,7 +282,9 @@ export async function iframe_target(url_substr: string): Promise<string | null> 
 }
 
 // --- utility ---
-export const wait = (seconds = 1.0) => Bun.sleep(seconds * 1000);
+// The page has had time to settle: if the last step went out without a frame (a goto, a click), send one now.
+// A run of goto/wait/goto sent step lines but no frames until the run ended (Street View walk, Thu Dec 31).
+export const wait = async (seconds = 1.0) => { await Bun.sleep(seconds * 1000); await flush_card(); };
 
 /** Poll document.readyState == 'complete' or timeout. */
 export async function wait_for_load(timeout = 15.0): Promise<boolean> {
