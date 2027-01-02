@@ -1,7 +1,6 @@
 // Live Browser card (andy#2576). After each page load, click, scroll or typing step, send the thread's Browser card
 // one plain step line, plus a small JPEG frame at most every FRAME_GAP_MS. The bridge keeps one card per session
-// (BU_NAME) and edits it at most every 3s. On only when DISCORD_THREAD_ID is set; BU_CARD=0 turns it off outside a
-// detached job, BU_CARD=private everywhere.
+// (BU_NAME) and edits it at most every 3s. On whenever DISCORD_THREAD_ID is set; only BU_CARD=private turns it off.
 //
 //   say("Scrolling to the main video")   your own words for the step (also sends a fresh frame)
 //   done("Capacity changed from 40 to 60") settle the card: final frame + one-line result
@@ -19,13 +18,12 @@ let lastStep = "";
 let busy = false;       // never report from inside a report (page_info/js calls back into helpers)
 
 /**
- * BU_CARD=0 turns the card off, except inside a detached job (ANDY_DETACHED_JOB set): its job card is the only place
- * Alex sees the browser, and helpers copy BU_CARD=0 from older runs pasted into their brief (Kit zap jobs, Wed Dec 30
- * and Thu Dec 31, ran frameless). BU_CARD=private turns it off everywhere, for a page that must stay out of the thread.
+ * On in any thread session. BU_CARD=0 is ignored everywhere (andy#2598): helpers copy it from older runs and from
+ * old docs, and the run goes dark. Kit zap jobs (Wed Dec 30, Thu Dec 31) and a Google Admin routing edit (Fri Jan 1)
+ * showed Alex nothing but "Using SendMessage". BU_CARD=private turns it off, for a page that must stay out of the thread.
  */
 function cardWanted(env: Record<string, string | undefined>): boolean {
-  if (!env.DISCORD_THREAD_ID || env.BU_CARD === "private") return false;
-  return env.BU_CARD !== "0" || !!env.ANDY_DETACHED_JOB;
+  return !!env.DISCORD_THREAD_ID && env.BU_CARD !== "private";
 }
 
 export const cardOn = () => cardWanted(process.env);
