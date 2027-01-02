@@ -128,6 +128,8 @@ The *durable* shape of the site — the map, not the diary. Focus on what the ne
 
 - **Screenshots first**: use `screenshot()` to understand the current page quickly, find visible targets, and decide whether you need a click, a selector, or more navigation.
 - **Clicking**: `screenshot()` → look → `click(x, y)` → `screenshot()` again to verify the result. Coordinate clicks pass through iframes/shadow/cross-origin at the compositor level.
+- **After a click that opens something**: `await wait_for('[role=dialog]')` before anything else. It polls for up to 10s and returns how many matched (0 on timeout). Never click again until it returns 0: a retried Edit click stacked two identical dialogs (andy#2598).
+- **Before typing into a modal**: check that exactly one dialog is open (`await wait_for('[role=dialog]') === 1`). If two are open, cancel both and reopen. The first match in DOM order is the one underneath.
 - **Bulk HTTP**: `await Promise.all(urls.map((u) => http_get(u)))`. No browser for static pages (249 Netflix pages in 2.8s).
 - **After goto**: `wait_for_load()`.
 - **Wrong/stale tab**: `ensure_real_tab()`. Use it when the current tab is stale or internal; the daemon also auto-recovers from stale sessions on the next call.

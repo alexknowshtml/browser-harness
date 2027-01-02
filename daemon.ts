@@ -38,6 +38,17 @@ const PING_TIMEOUT = Number(process.env.BU_PING_TIMEOUT || 120) * 1000;
 // background tab instead of Alex's first tab, and BU_IDLE_EXIT (seconds) so it stops after the
 // session goes quiet. 0 or unset = never exit on idle (shared daemons).
 const OWN_TAB = process.env.BU_OWN_TAB === "1";
+
+/** Keep a background agent tab alive and drawing (#2539, andy#2598).
+ * Memory Saver freezes hidden tabs; a frozen tab never answers Page/DOM/Runtime.enable, so thaw it first.
+ * A hidden tab also runs no animation frames until something captures it: a click registered, but a dialog
+ * opened in requestAnimationFrame only drew at the next screenshot, so a retried click stacked a second
+ * dialog (Google Admin rule 7, Fri Jan 1). Focus emulation makes the tab visible to the page (~54 frames/s,
+ * and the real wheel event acks again). It lasts while this CDP session stays attached. */
+async function wakeTab(cdp: any, session: string | null) {
+  try { await withTimeout(cdp.send("Page.setWebLifecycleState", { state: "active" }, session), 3000); } catch {}
+  try { await withTimeout(cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, session), 3000); } catch {}
+}
 const IDLE_EXIT = Number(process.env.BU_IDLE_EXIT || 0) * 1000;
 // Per-session daemons save the tab they drive so a restarted daemon resumes it (#2540). Kept out of
 // /tmp on purpose. Shared and test daemons (no BU_OWN_TAB) save nothing.
@@ -482,7 +493,7 @@ export class Daemon {
     log(`attached ${page.targetId} (${(page.url || "").slice(0, 80)}) session=${this.session}`);
     // Memory Saver freezes background tabs, and agent tabs now stay in the background (#2539).
     // Thaw the tab before enabling domains; a frozen tab never answers Page/DOM/Runtime.enable.
-    if (OWN_TAB) try { await withTimeout(cdp.send("Page.setWebLifecycleState", { state: "active" }, this.session), 3000); } catch {}
+    if (OWN_TAB) await wakeTab(cdp, this.session!);
     for (const d of ["Page", "DOM", "Runtime", "Network"]) {
       try {
         await withTimeout(cdp.send(`${d}.enable`, {}, this.session), 5000);
@@ -572,7 +583,7 @@ export class Daemon {
         writeTabState(this.target, this.targetUrl);
       }
       try {
-        if (OWN_TAB) await withTimeout(this.cdp!.send("Page.setWebLifecycleState", { state: "active" }, this.session), 3000).catch(() => {});
+        if (OWN_TAB) await wakeTab(this.cdp!, this.session);
         await withTimeout(this.cdp!.send("Page.enable", {}, this.session), 3000);
         await withTimeout(this.cdp!.send("Runtime.evaluate", { expression: MARK_JS }, this.session), 2000);
       } catch {}

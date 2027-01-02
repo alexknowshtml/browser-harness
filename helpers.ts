@@ -296,6 +296,22 @@ export async function wait_for_load(timeout = 15.0): Promise<boolean> {
   return false;
 }
 
+/** Poll until `selector` matches at least `min` elements that are laid out on the page. Returns how many
+ * matched, or 0 on timeout. Use it after a click that opens something, before you click again: a retried click
+ * on a slow dialog stacked a second copy (andy#2598). Each miss takes a 1px capture, which makes a tab that
+ * isn't drawing run its pending animation frames. */
+export async function wait_for(selector: string, timeout = 10.0, min = 1): Promise<number> {
+  const deadline = Date.now() + timeout * 1000;
+  const q = `[...document.querySelectorAll(${JSON.stringify(selector)})].filter(e => e.getClientRects().length).length`;
+  while (true) {
+    const n = (await js(q)) ?? 0;
+    if (n >= min) { await flush_card(); return n; }
+    if (Date.now() >= deadline) return 0;
+    await cdp("Page.captureScreenshot", { format: "jpeg", quality: 1, clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 } }).catch(() => {});
+    await Bun.sleep(300);
+  }
+}
+
 /** Run JS in the attached tab (default) or inside an iframe target (via iframe_target()). */
 export async function js(expression: string, target_id: string | null = null): Promise<any> {
   const sid = target_id ? (await cdp("Target.attachToTarget", { targetId: target_id, flatten: true })).sessionId : null;
